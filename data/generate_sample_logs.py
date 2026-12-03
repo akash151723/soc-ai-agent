@@ -1,10 +1,13 @@
 """Generates a realistic fake Linux auth.log with an SSH brute-force attack."""
 import random
+import sys
 from datetime import datetime, timedelta
 
 random.seed(42)
 HOST = "web-server-01"
-start = datetime(2026, 11, 5, 9, 0, 0)
+# optional: python data/generate_sample_logs.py 1   -> shifts all logs one day later
+DAY_SHIFT = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+start = datetime(2026, 11, 5, 9, 0, 0) + timedelta(days=DAY_SHIFT)
 lines = []
 
 def ts(t):

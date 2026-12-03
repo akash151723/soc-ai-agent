@@ -14,7 +14,7 @@ from parsers import auth_parser, nginx_parser
 from app import db
 from app.severity import score_alert
 from rules import brute_force, compromise, web_attacks, multistage
-from agent import agent
+from agent import agent, memory
 from agent.tools import NEEDS_APPROVAL
 
 CSS = """
@@ -86,6 +86,7 @@ def card(a, analysis):
       <div class="label">Agent analysis (by {e(analysis['source'])})</div>
       <div>{e(analysis['summary'])}</div>
       <div class="label">Knowledge retrieved (RAG)</div><ul>{sources}</ul>
+      <div class="label">Case memory</div><div>{e(memory.describe(a["history"]))}</div>
       <div class="label">Recommended response</div><ul>{actions}</ul>
     </div>"""
 
@@ -107,7 +108,8 @@ def main():
     alerts += compromise.detect(ssh_alerts, db.fetch_events("ssh_login_success"))
     alerts += multistage.detect(web_alerts, ssh_alerts)
     for a in alerts:
-        score_alert(a)
+        a["history"] = memory.recall(a)
+        score_alert(a, prior=a["history"]["count"])
         db.insert_alert(a)
 
     results = [(a, agent.analyze(a, use_llm=args.llm)) for a in alerts]

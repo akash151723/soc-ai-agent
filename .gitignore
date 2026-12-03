@@ -4,3 +4,5 @@ soc.db
 data/actions.log
 dashboard.html
 .vscode/
+eval.db
+data/memory.db

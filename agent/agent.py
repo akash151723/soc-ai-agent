@@ -1,6 +1,6 @@
 """The AI agent: investigates an alert, decides what to do, and (with approval) acts."""
 from app import db
-from agent import llm, rag
+from agent import llm, rag, memory
 from agent.playbooks import PLAYBOOKS
 from agent.tools import TOOLS, NEEDS_APPROVAL
 
@@ -40,6 +40,7 @@ ALERT: {alert['rule_name']} (MITRE {alert['mitre_id']}), severity {alert['severi
 DETAILS: {alert['description']}
 CONTEXT: {ctx}
 SCORE REASONS: {alert['reasons']}
+HISTORY (case memory): {memory.describe(alert['history'])}
 PLAYBOOK: {playbook['name']} - {playbook['explain']}
 
 Reply ONLY with JSON in this exact shape:
@@ -50,14 +51,11 @@ Reply ONLY with JSON in this exact shape:
 
 def backup_analysis(alert, ctx, playbook):
     """Used when no AI model is running. Follows the playbook directly."""
-    seen = []
-    if ctx["web_requests"]:
-        seen.append(f"{ctx['web_requests']} web requests")
-    if ctx["failed_logins"]:
-        seen.append(f"{ctx['failed_logins']} failed SSH logins")
-    text = f"{playbook['explain']} We saw {' and '.join(seen) or 'suspicious activity'} from {alert['src_ip']}"
-    if ctx["successful_logins"]:
-        text += f", and it logged in as {', '.join(set(ctx['successful_logins']))}."
+    text = f"{playbook['explain']} Evidence: {alert['description'].rstrip('.')}."
+    if alert["rule_name"] in ("Brute Force Followed By Successful Login", "Multi-Stage Attack") and ctx["successful_logins"]:
+        text += f" The attacker then logged in as {', '.join(sorted(set(ctx['successful_logins'])))}."
+    if alert["history"]["count"]:
+        text += " " + memory.describe(alert["history"])
     return {
         "summary": text,
         "attack_type": playbook["name"],
@@ -98,13 +96,23 @@ def _arguments(tool, alert, ctx):
     }[tool]
 
 def respond(alert, analysis, auto_approve=False):
+    """Runs the actions (asking a human for dangerous ones). Returns what happened, for case memory."""
+    done = []
     for a in analysis["actions"]:
         tool = a["tool"]
         if tool in ("disable_user", "force_password_reset") and not analysis["context"]["successful_logins"]:
             continue    # no compromised account, nothing to lock
         print(f"   -> {tool}: {a.get('reason', '')}")
-        if tool in NEEDS_APPROVAL and not auto_approve:
-            if input("      Approve this action? (y/n): ").strip().lower() != "y":
+        status = "executed"
+        if tool in NEEDS_APPROVAL:
+            if auto_approve:
+                status = "auto-approved"
+            elif input("      Approve this action? (y/n): ").strip().lower() == "y":
+                status = "approved"
+            else:
                 print("      Skipped by human.")
+                done.append({"tool": tool, "status": "skipped"})
                 continue
         print("      " + TOOLS[tool](**_arguments(tool, alert, analysis["context"])))
+        done.append({"tool": tool, "status": status})
+    return done

@@ -14,7 +14,8 @@ BASE_POINTS = {
 def is_internal(ip):
     return ip.startswith(("10.", "192.168.", "172.16."))
 
-def score_alert(alert):
+def score_alert(alert, prior=0):
+    """prior = how many earlier incidents (from case memory) came from the same IP."""
     points = BASE_POINTS.get(alert["rule_name"], 20)
     reasons = [f"base points for '{alert['rule_name']}': {points}"]
 
@@ -29,6 +30,13 @@ def score_alert(alert):
     value = ASSET_VALUE.get(alert["host"], 1)
     points += value * 3
     reasons.append(f"server importance {value}/3: +{value * 3}")
+
+    if prior >= 3:
+        points += 25
+        reasons.append(f"repeat offender, {prior} earlier incidents from this IP: +25")
+    elif prior >= 1:
+        points += 10
+        reasons.append(f"seen before, {prior} earlier incident(s) from this IP: +10")
 
     points = min(points, 100)
     if points >= 90:

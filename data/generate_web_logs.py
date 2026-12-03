@@ -1,5 +1,6 @@
 """Generates a fake nginx web server log: normal visitors + one attacker who scans, then tries SQL injection."""
 import random
+import sys
 from datetime import datetime, timedelta
 
 random.seed(7)
@@ -11,7 +12,9 @@ def add(t, ip, path, status, agent="Mozilla/5.0 (Windows NT 10.0)"):
     stamp = t.strftime("%d/%b/%Y:%H:%M:%S +0000")
     lines.append((t, f'{ip} - - [{stamp}] "GET {path} HTTP/1.1" {status} {random.randint(200, 5000)} "-" "{agent}"'))
 
-start = datetime(2026, 11, 5, 9, 0, 0)
+# optional: python data/generate_sample_logs.py 1   -> shifts all logs one day later
+DAY_SHIFT = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+start = datetime(2026, 11, 5, 9, 0, 0) + timedelta(days=DAY_SHIFT)
 
 # 1) Normal visitors
 for _ in range(60):

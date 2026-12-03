@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+soc.db
+data/actions.log
+dashboard.html
+.vscode/

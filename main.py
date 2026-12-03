@@ -1,0 +1,53 @@
+"""Full pipeline: logs -> parse -> store -> detect -> correlate -> score -> AI agent -> response.
+
+Run:
+    python main.py              (asks you to approve dangerous actions)
+    python main.py --yes        (approves automatically, for demos)
+    python main.py --no-llm     (skip the AI model, use backup playbook logic)
+"""
+import argparse
+from parsers import auth_parser, nginx_parser
+from app import db
+from app.severity import score_alert
+from rules import brute_force, compromise, web_attacks, multistage
+from agent import agent
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--yes", action="store_true", help="auto-approve actions")
+    p.add_argument("--no-llm", action="store_true", help="do not call the AI model")
+    args = p.parse_args()
+
+    db.init_db()
+    events = auth_parser.parse_file("data/auth.log") + nginx_parser.parse_file("data/access.log")
+    db.insert_events(events)
+    print(f"[1] Parsed and stored {len(events)} events")
+
+    failed = db.fetch_events("ssh_login_failed")
+    successes = db.fetch_events("ssh_login_success")
+    web = db.fetch_events("web_request")
+
+    ssh_alerts = brute_force.detect(failed)
+    web_alerts = web_attacks.detect(web)
+    alerts = ssh_alerts + web_alerts
+    alerts += compromise.detect(ssh_alerts, successes)
+    alerts += multistage.detect(web_alerts, ssh_alerts)
+    for a in alerts:
+        score_alert(a)
+        db.insert_alert(a)
+    print(f"[2] {len(alerts)} alert(s) raised and scored\n")
+
+    for a in alerts:
+        print("=" * 70)
+        print(f"[{a['severity']}] score {a['score']}/100 - {a['rule_name']} ({a['mitre_id']})")
+        print(f"    {a['description']}")
+        analysis = agent.analyze(a, use_llm=not args.no_llm)
+        print(f"\n  AGENT ANALYSIS (by {analysis['source']}):")
+        print(f"    Attack : {analysis['attack_type']}  (confidence: {analysis['confidence']})")
+        print(f"    Summary: {analysis['summary']}")
+        print("\n  AGENT RESPONSE:")
+        agent.respond(a, analysis, auto_approve=args.yes)
+        print()
+
+if __name__ == "__main__":
+    main()

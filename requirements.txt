@@ -1,0 +1,2 @@
+# Week 1-2 uses only the Python standard library. Nothing to install yet.
+# Later weeks will add: fastapi, uvicorn, streamlit, chromadb, ollama, langgraph

@@ -45,6 +45,9 @@ def main():
         print(f"\n  AGENT ANALYSIS (by {analysis['source']}):")
         print(f"    Attack : {analysis['attack_type']}  (confidence: {analysis['confidence']})")
         print(f"    Summary: {analysis['summary']}")
+        print("\n  KNOWLEDGE USED (RAG):")
+        for d in analysis["sources"]:
+            print(f"    - {d['source']} / {d['section']}  (relevance {d['score']})")
         print("\n  AGENT RESPONSE:")
         agent.respond(a, analysis, auto_approve=args.yes)
         print()

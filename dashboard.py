@@ -69,6 +69,9 @@ def card(a, analysis):
             continue
         gate = ' <span class="gate">needs human approval</span>' if act["tool"] in NEEDS_APPROVAL else ""
         actions += f'<li><span class="tool">{e(act["tool"])}</span>{gate} - {e(act.get("reason", ""))}</li>'
+    sources = "".join(f'<li><span class="tool">{e(s["source"])}</span> {e(s["section"])}'
+                      f' <span style="color:var(--muted)">(relevance {s["score"]})</span></li>'
+                      for s in analysis["sources"])
     return f"""
     <div class="card">
       <div class="top">
@@ -82,6 +85,7 @@ def card(a, analysis):
       <div class="label">Why this score</div><ul>{reasons}</ul>
       <div class="label">Agent analysis (by {e(analysis['source'])})</div>
       <div>{e(analysis['summary'])}</div>
+      <div class="label">Knowledge retrieved (RAG)</div><ul>{sources}</ul>
       <div class="label">Recommended response</div><ul>{actions}</ul>
     </div>"""
 

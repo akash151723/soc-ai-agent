@@ -1,6 +1,6 @@
 """The AI agent: investigates an alert, decides what to do, and (with approval) acts."""
 from app import db
-from agent import llm
+from agent import llm, rag
 from agent.playbooks import PLAYBOOKS
 from agent.tools import TOOLS, NEEDS_APPROVAL
 
@@ -18,9 +18,23 @@ def gather_context(alert):
         "successful_logins": [e["user"] for e in ok],
     }
 
-def build_prompt(alert, ctx, playbook):
+def knowledge_query(alert, ctx):
+    """Turn the alert into a search query for the knowledge base."""
+    parts = [alert["rule_name"], alert["mitre_id"], alert["description"]]
+    if ctx["successful_logins"]:
+        parts.append("successful login compromised account")
+    if ctx["web_requests"] and ctx["failed_logins"]:
+        parts.append("multi stage attack")
+    return " ".join(parts)
+
+def build_prompt(alert, ctx, playbook, docs):
     allowed = ", ".join(TOOLS)
+    knowledge = "\n\n".join(f"[{d['source']} / {d['section']}]\n{d['text'][:700]}" for d in docs)
     return f"""You are a SOC analyst assistant. Analyse this security alert.
+Use the KNOWLEDGE section below as your source of facts and mention which source file you relied on.
+
+KNOWLEDGE:
+{knowledge}
 
 ALERT: {alert['rule_name']} (MITRE {alert['mitre_id']}), severity {alert['severity']}, score {alert['score']}/100
 DETAILS: {alert['description']}
@@ -54,7 +68,8 @@ def backup_analysis(alert, ctx, playbook):
 def analyze(alert, use_llm=True):
     ctx = gather_context(alert)
     playbook = PLAYBOOKS.get(alert["mitre_id"], PLAYBOOKS["T1110"])
-    result = llm.ask_json(build_prompt(alert, ctx, playbook)) if use_llm else None
+    docs = rag.search(knowledge_query(alert, ctx), k=3)
+    result = llm.ask_json(build_prompt(alert, ctx, playbook, docs)) if use_llm else None
     source = "AI model"
     if not isinstance(result, dict) or "actions" not in result:
         result, source = backup_analysis(alert, ctx, playbook), "backup playbook logic"
@@ -66,6 +81,7 @@ def analyze(alert, use_llm=True):
     merged = [ai_actions.pop(t, {"tool": t, "reason": r + " (from playbook)"})
               for t, r in playbook["actions"]]
     result["actions"] = merged + list(ai_actions.values())
+    result["sources"] = [{"source": d["source"], "section": d["section"], "score": d["score"]} for d in docs]
     result["source"], result["context"] = source, ctx
     return result
 

@@ -61,3 +61,5 @@ All response actions are simulated. Logs are generated sample data.
 - Evaluation of detection and agent quality
 - Real log datasets
 - Live dashboard
+
+![Dashboard](docs/dashboard.png)
